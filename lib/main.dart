@@ -15,10 +15,7 @@ class KombuchaApp extends StatelessWidget {
     return MaterialApp(
       title: 'Kombucha Manager',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: AppColors.sage),
-      ),
+      theme: buildAppTheme(),
       home: const MainNavigation(),
     );
   }
@@ -45,7 +42,7 @@ class _MainNavigationState extends State<MainNavigation> {
       body: _pages[_selectedIndex],
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _selectedIndex,
-        selectedItemColor: AppColors.sage,
+        selectedItemColor: AppColors.sageDark,
         unselectedItemColor: AppColors.inkSoft,
         backgroundColor: AppColors.surface,
         onTap: (index) => setState(() => _selectedIndex = index),
