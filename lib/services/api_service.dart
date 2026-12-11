@@ -3,13 +3,16 @@ import 'package:http/http.dart' as http;
 import '../models/produk_kombucha.dart';
 
 class ApiService {
-  static const String baseUrl = 'https://6b198843024dcaf4a4c25d43.mockapi.io/produk';
+  static const String baseUrl =
+      'https://6b198843024dcaf4a4c25d43.mockapi.io/produk';
 
   Future<List<ProdukKombucha>> fetchProduk() async {
     final response = await http.get(Uri.parse(baseUrl));
     if (response.statusCode == 200) {
       final List<dynamic> data = json.decode(response.body);
-      return data.map((item) => ProdukKombucha.fromJson(item)).toList();
+      return data
+          .map((e) => ProdukKombucha.fromJson(e as Map<String, dynamic>))
+          .toList();
     } else {
       throw Exception('Gagal memuat data (${response.statusCode})');
     }
@@ -22,7 +25,8 @@ class ApiService {
       body: json.encode(produk.toJson()),
     );
     if (response.statusCode == 201 || response.statusCode == 200) {
-      return ProdukKombucha.fromJson(json.decode(response.body));
+      return ProdukKombucha.fromJson(
+          json.decode(response.body) as Map<String, dynamic>);
     } else {
       throw Exception('Gagal menambah data (${response.statusCode})');
     }
@@ -35,7 +39,8 @@ class ApiService {
       body: json.encode(produk.toJson()),
     );
     if (response.statusCode == 200) {
-      return ProdukKombucha.fromJson(json.decode(response.body));
+      return ProdukKombucha.fromJson(
+          json.decode(response.body) as Map<String, dynamic>);
     } else {
       throw Exception('Gagal memperbarui data (${response.statusCode})');
     }

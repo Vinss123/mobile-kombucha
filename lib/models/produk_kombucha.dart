@@ -1,47 +1,67 @@
+enum KategoriProduk {
+  readyJual('Ready Jual', 'botol'),
+  fermentasi('Fermentasi', 'botol'),
+  bahanKemasan('Bahan & Kemasan', 'pcs');
+
+  const KategoriProduk(this.label, this.satuan);
+
+  final String label;
+  final String satuan;
+
+  static KategoriProduk dariString(String? val) {
+    for (final k in KategoriProduk.values) {
+      if (k.name == val || k.label == val) return k;
+    }
+    return KategoriProduk.readyJual;
+  }
+}
+
+const int batasStokMenipis = 5;
+
 class ProdukKombucha {
+  const ProdukKombucha({
+    required this.id,
+    required this.nama,
+    required this.kategori,
+    required this.hargaModal,
+    required this.hargaJual,
+    required this.stok,
+    this.terjual = 0,
+    this.batch = '',
+    this.keterangan = '',
+  });
+
   final String id;
   final String nama;
-  final String kategori;
-  final String batch;
+  final KategoriProduk kategori;
   final int hargaModal;
   final int hargaJual;
   final int stok;
   final int terjual;
+  final String batch;
   final String keterangan;
 
-  ProdukKombucha({
-    required this.id,
-    required this.nama,
-    required this.kategori,
-    required this.batch,
-    required this.hargaModal,
-    required this.hargaJual,
-    required this.stok,
-    required this.terjual,
-    required this.keterangan,
-  });
-
-  int get profitPerUnit => hargaJual - hargaModal;
-  int get totalModalProduksi => hargaModal * (stok + terjual);
+  int get profitPerBotol => hargaJual - hargaModal;
+  int get modalProduksi => hargaModal * (stok + terjual);
   int get omzetLaku => hargaJual * terjual;
-  int get profitBersihLaku => (hargaJual - hargaModal) * terjual;
-  int get potensiProfitSisa => (hargaJual - hargaModal) * stok;
+  int get profitLaku => profitPerBotol * terjual;
+  int get potensiSisa => profitPerBotol * stok;
 
-  int get batchNumber {
-    final match = RegExp(r'\d+').firstMatch(batch);
-    return match != null ? int.parse(match.group(0)!) : 0;
-  }
+  bool get stokMenipis =>
+      kategori == KategoriProduk.bahanKemasan && stok <= batasStokMenipis;
+
+  bool get batchHabis => kategori == KategoriProduk.readyJual && stok == 0;
 
   factory ProdukKombucha.fromJson(Map<String, dynamic> json) {
     return ProdukKombucha(
       id: json['id']?.toString() ?? '',
       nama: json['nama']?.toString() ?? '',
-      kategori: json['kategori']?.toString() ?? 'Ready Jual',
-      batch: json['batch']?.toString() ?? 'Batch 1',
+      kategori: KategoriProduk.dariString(json['kategori']?.toString()),
       hargaModal: int.tryParse(json['hargaModal']?.toString() ?? '0') ?? 0,
       hargaJual: int.tryParse(json['hargaJual']?.toString() ?? '0') ?? 0,
       stok: int.tryParse(json['stok']?.toString() ?? '0') ?? 0,
       terjual: int.tryParse(json['terjual']?.toString() ?? '0') ?? 0,
+      batch: json['batch']?.toString() ?? '',
       keterangan: json['keterangan']?.toString() ?? '',
     );
   }
@@ -49,12 +69,12 @@ class ProdukKombucha {
   Map<String, dynamic> toJson() {
     return {
       'nama': nama,
-      'kategori': kategori,
-      'batch': batch,
+      'kategori': kategori.label,
       'hargaModal': hargaModal,
       'hargaJual': hargaJual,
       'stok': stok,
       'terjual': terjual,
+      'batch': batch,
       'keterangan': keterangan,
     };
   }
@@ -62,24 +82,120 @@ class ProdukKombucha {
   ProdukKombucha copyWith({
     String? id,
     String? nama,
-    String? kategori,
-    String? batch,
+    KategoriProduk? kategori,
     int? hargaModal,
     int? hargaJual,
     int? stok,
     int? terjual,
+    String? batch,
     String? keterangan,
   }) {
     return ProdukKombucha(
       id: id ?? this.id,
       nama: nama ?? this.nama,
       kategori: kategori ?? this.kategori,
-      batch: batch ?? this.batch,
       hargaModal: hargaModal ?? this.hargaModal,
       hargaJual: hargaJual ?? this.hargaJual,
       stok: stok ?? this.stok,
       terjual: terjual ?? this.terjual,
+      batch: batch ?? this.batch,
       keterangan: keterangan ?? this.keterangan,
     );
   }
+}
+
+class RingkasanKeuangan {
+  const RingkasanKeuangan({
+    required this.totalModal,
+    required this.omzet,
+    required this.profitLaku,
+    required this.potensiSisa,
+  });
+
+  factory RingkasanKeuangan.dari(Iterable<ProdukKombucha> semua) {
+    var modal = 0, omzet = 0, profit = 0, sisa = 0;
+    for (final p in semua) {
+      if (p.kategori != KategoriProduk.readyJual) continue;
+      modal += p.modalProduksi;
+      omzet += p.omzetLaku;
+      profit += p.profitLaku;
+      sisa += p.potensiSisa;
+    }
+    return RingkasanKeuangan(
+      totalModal: modal,
+      omzet: omzet,
+      profitLaku: profit,
+      potensiSisa: sisa,
+    );
+  }
+
+  final int totalModal;
+  final int omzet;
+  final int profitLaku;
+  final int potensiSisa;
+
+  bool get sudahBep => omzet >= totalModal;
+}
+
+String kunciProduk(String nama) =>
+    nama.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+int? nomorBatch(String batch) {
+  final m = RegExp(r'\d+').firstMatch(batch);
+  return m == null ? null : int.tryParse(m.group(0)!);
+}
+
+String batchBerikutnya(
+  List<ProdukKombucha> semua,
+  String nama,
+  KategoriProduk kategori,
+) {
+  final kunci = kunciProduk(nama);
+  if (kunci.isEmpty || kategori == KategoriProduk.bahanKemasan) return '';
+  var tertinggi = 0;
+  for (final p in semua) {
+    if (p.kategori != kategori || kunciProduk(p.nama) != kunci) continue;
+    final n = nomorBatch(p.batch);
+    if (n != null && n > tertinggi) tertinggi = n;
+  }
+  return 'Batch ${tertinggi + 1}';
+}
+
+ProdukKombucha? cariBatchLama(List<ProdukKombucha> semua, ProdukKombucha p) {
+  if (p.kategori != KategoriProduk.readyJual) return null;
+  final nomor = nomorBatch(p.batch);
+  if (nomor == null) return null;
+
+  final kunci = kunciProduk(p.nama);
+  ProdukKombucha? terlama;
+  var nomorTerlama = nomor;
+  for (final q in semua) {
+    if (q.id == p.id || q.kategori != KategoriProduk.readyJual) continue;
+    if (q.stok <= 0 || kunciProduk(q.nama) != kunci) continue;
+    final n = nomorBatch(q.batch);
+    if (n != null && n < nomorTerlama) {
+      terlama = q;
+      nomorTerlama = n;
+    }
+  }
+  return terlama;
+}
+
+String formatRupiah(int nilai) {
+  final digit = nilai.abs().toString();
+  final buffer = StringBuffer();
+  for (var i = 0; i < digit.length; i++) {
+    if (i > 0 && (digit.length - i) % 3 == 0) buffer.write('.');
+    buffer.write(digit[i]);
+  }
+  return '${nilai < 0 ? '-' : ''}Rp$buffer';
+}
+
+const List<String> _namaBulan = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+];
+
+String formatTanggal(DateTime tanggal) {
+  return '${tanggal.day} ${_namaBulan[tanggal.month - 1]} ${tanggal.year}';
 }
