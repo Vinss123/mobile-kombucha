@@ -1,4 +1,4 @@
-// Data halaman Profil: profil usaha, pemasok botol, dan catatan seduhan.
+// Data halaman Profil: profil usaha, varian rasa, pemasok botol, dan catatan seduhan.
 // Semua bisa diedit user dan disimpan lewat `InfoStore` (shared_preferences).
 
 class ProfilUsaha {
@@ -77,7 +77,6 @@ class Pemasok {
       );
 }
 
-/// Satu baris rasio, mis. ("Gula pasir", "70-100 gram").
 class BarisRasio {
   const BarisRasio(this.bahan, this.takaran);
 
@@ -90,9 +89,18 @@ class BarisRasio {
       BarisRasio(j[0] as String, j[1] as String);
 }
 
+const List<String> daftarVarianDefault = [
+  'Kombucha Original 330ml',
+  'Kombucha Lemon Jahe 330ml',
+  'Kombucha Jahe Merah 330ml',
+  'Kombucha Apel Kayu Manis 330ml',
+  'Kombucha Raspberry 330ml',
+];
+
 class InfoUsaha {
   const InfoUsaha({
     required this.profil,
+    required this.varianRasa,
     required this.pemasok,
     required this.rasioF1,
     required this.rasioF2,
@@ -100,6 +108,7 @@ class InfoUsaha {
   });
 
   final ProfilUsaha profil;
+  final List<String> varianRasa;
   final List<Pemasok> pemasok;
   final List<BarisRasio> rasioF1;
   final List<BarisRasio> rasioF2;
@@ -107,6 +116,7 @@ class InfoUsaha {
 
   InfoUsaha copyWith({
     ProfilUsaha? profil,
+    List<String>? varianRasa,
     List<Pemasok>? pemasok,
     List<BarisRasio>? rasioF1,
     List<BarisRasio>? rasioF2,
@@ -114,6 +124,7 @@ class InfoUsaha {
   }) {
     return InfoUsaha(
       profil: profil ?? this.profil,
+      varianRasa: varianRasa ?? this.varianRasa,
       pemasok: pemasok ?? this.pemasok,
       rasioF1: rasioF1 ?? this.rasioF1,
       rasioF2: rasioF2 ?? this.rasioF2,
@@ -123,39 +134,46 @@ class InfoUsaha {
 
   Map<String, dynamic> toJson() => {
         'profil': profil.toJson(),
+        'varianRasa': varianRasa,
         'pemasok': pemasok.map((e) => e.toJson()).toList(),
         'rasioF1': rasioF1.map((e) => e.toJson()).toList(),
         'rasioF2': rasioF2.map((e) => e.toJson()).toList(),
         'tips': tips,
       };
 
-  factory InfoUsaha.fromJson(Map<String, dynamic> j) => InfoUsaha(
-        profil: ProfilUsaha.fromJson(j['profil'] as Map<String, dynamic>),
-        pemasok: (j['pemasok'] as List<dynamic>)
-            .map((e) => Pemasok.fromJson(e as Map<String, dynamic>))
-            .toList(),
-        rasioF1: (j['rasioF1'] as List<dynamic>)
-            .map((e) => BarisRasio.fromJson(e as List<dynamic>))
-            .toList(),
-        rasioF2: (j['rasioF2'] as List<dynamic>)
-            .map((e) => BarisRasio.fromJson(e as List<dynamic>))
-            .toList(),
-        tips: j['tips'] as String? ?? '',
-      );
+  factory InfoUsaha.fromJson(Map<String, dynamic> j) {
+    final rawVarian = j['varianRasa'] as List<dynamic>?;
+    return InfoUsaha(
+      profil: ProfilUsaha.fromJson(j['profil'] as Map<String, dynamic>),
+      varianRasa: rawVarian == null
+          ? List<String>.from(daftarVarianDefault)
+          : rawVarian.map((e) => e.toString()).toList(),
+      pemasok: (j['pemasok'] as List<dynamic>)
+          .map((e) => Pemasok.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      rasioF1: (j['rasioF1'] as List<dynamic>)
+          .map((e) => BarisRasio.fromJson(e as List<dynamic>))
+          .toList(),
+      rasioF2: (j['rasioF2'] as List<dynamic>)
+          .map((e) => BarisRasio.fromJson(e as List<dynamic>))
+          .toList(),
+      tips: j['tips'] as String? ?? '',
+    );
+  }
 
-  /// Data awal saat aplikasi pertama kali dibuka.
-  factory InfoUsaha.bawaan() => const InfoUsaha(
-        profil: ProfilUsaha(
-          nama: 'Rumah Seduh Sage',
+  factory InfoUsaha.bawaan() => InfoUsaha(
+        profil: const ProfilUsaha(
+          nama: 'KombuSen',
           tagline: 'Kombucha rumahan, fermentasi alami',
           tahunMulai: '2024',
           batchPerMinggu: '2',
           kapasitasLiter: '20',
-          alamat: 'Jl. Melati No. 12',
+          alamat: 'Serang, Banten',
           whatsapp: '0812-0000-1234',
-          instagram: 'rumahseduh.sage',
+          instagram: 'kombusen.id',
         ),
-        pemasok: [
+        varianRasa: List<String>.from(daftarVarianDefault),
+        pemasok: const [
           Pemasok(
             id: 'sup1',
             nama: 'CV Kaca Nusantara',
@@ -171,7 +189,7 @@ class InfoUsaha {
             catatan: 'Stok ready, bisa ambil di toko',
           ),
         ],
-        rasioF1: [
+        rasioF1: const [
           BarisRasio('Air matang atau filter', '1 liter'),
           BarisRasio('Teh hitam atau hijau', '5-8 gram'),
           BarisRasio('Gula pasir', '70-100 gram'),
@@ -180,7 +198,7 @@ class InfoUsaha {
           BarisRasio('Suhu dan lama', '24-28 °C, 7-10 hari'),
           BarisRasio('pH akhir', '2,5-3,5'),
         ],
-        rasioF2: [
+        rasioF2: const [
           BarisRasio('Buah, jus, atau rempah', '5-10% dari volume'),
           BarisRasio('Ruang kosong botol', '2-3 cm dari leher'),
           BarisRasio('Lama di suhu ruang', '2-4 hari'),

@@ -1,19 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/info_usaha.dart';
 import '../models/produk_kombucha.dart';
+import '../services/info_store.dart';
 import '../theme/app_theme.dart';
 
-/// Form tambah & edit item.
-/// - `produk == null`  -> mode tambah
-/// - `produk != null`  -> mode edit (field terisi data lama)
-/// Hasil disimpan dikembalikan lewat `Navigator.pop(context, produk)`.
 class FormScreen extends StatefulWidget {
   const FormScreen({super.key, this.produk, required this.daftarItem});
 
   final ProdukKombucha? produk;
-
-  /// Seluruh item (termasuk batch habis) untuk menghitung batch berikutnya.
   final List<ProdukKombucha> daftarItem;
 
   @override
@@ -27,30 +23,70 @@ class _FormScreenState extends State<FormScreen> {
   late final TextEditingController _modalCtrl;
   late final TextEditingController _jualCtrl;
   late final TextEditingController _stokCtrl;
+  late final TextEditingController _terjualCtrl;
   late final TextEditingController _ketCtrl;
   late final TextEditingController _batchCtrl;
   late KategoriProduk _kategori;
 
-  /// true bila user mengetik / mengubah batch sendiri (auto-isi dimatikan).
+  InfoUsaha? _infoUsaha;
+  List<String> _opsiRasa = List<String>.from(daftarVarianDefault);
+  String? _rasaTerpilih;
   bool _batchManual = false;
 
   bool get _isEdit => widget.produk != null;
+  bool get _pakaiDropdownRasa => _kategori != KategoriProduk.bahanKemasan;
 
   @override
   void initState() {
     super.initState();
     final p = widget.produk;
+    _kategori = p?.kategori ?? KategoriProduk.readyJual;
     _namaCtrl = TextEditingController(text: p?.nama ?? '');
     _modalCtrl = TextEditingController(text: p == null ? '' : '${p.hargaModal}');
     _jualCtrl = TextEditingController(
       text: (p == null || p.hargaJual == 0) ? '' : '${p.hargaJual}',
     );
     _stokCtrl = TextEditingController(text: p == null ? '' : '${p.stok}');
+    _terjualCtrl = TextEditingController(text: '${p?.terjual ?? 0}');
     _ketCtrl = TextEditingController(text: p?.keterangan ?? '');
     _batchCtrl = TextEditingController(text: p?.batch ?? '');
-    _batchManual = p != null; // mode edit: jangan timpa batch yang sudah ada
-    _kategori = p?.kategori ?? KategoriProduk.readyJual;
-    _namaCtrl.addListener(_isiBatchOtomatis);
+    _batchManual = p != null;
+
+    if (_pakaiDropdownRasa) {
+      if (p != null && p.nama.isNotEmpty) {
+        if (!_opsiRasa.contains(p.nama)) {
+          _opsiRasa = [p.nama, ..._opsiRasa];
+        }
+        _rasaTerpilih = p.nama;
+      } else {
+        _rasaTerpilih = _opsiRasa.first;
+        _namaCtrl.text = _rasaTerpilih!;
+      }
+    }
+
+    _isiBatchOtomatis();
+    _muatDaftarRasa();
+  }
+
+  Future<void> _muatDaftarRasa() async {
+    final info = await InfoStore.muat();
+    if (!mounted) return;
+    final daftar = List<String>.from(info.varianRasa);
+    if (_rasaTerpilih != null &&
+        _rasaTerpilih!.isNotEmpty &&
+        !daftar.contains(_rasaTerpilih)) {
+      daftar.insert(0, _rasaTerpilih!);
+    }
+    setState(() {
+      _infoUsaha = info;
+      _opsiRasa = daftar.isEmpty ? List<String>.from(daftarVarianDefault) : daftar;
+      if (_pakaiDropdownRasa &&
+          (_rasaTerpilih == null || !_opsiRasa.contains(_rasaTerpilih))) {
+        _rasaTerpilih = _opsiRasa.first;
+        _namaCtrl.text = _rasaTerpilih!;
+        _isiBatchOtomatis();
+      }
+    });
   }
 
   @override
@@ -59,12 +95,62 @@ class _FormScreenState extends State<FormScreen> {
     _modalCtrl.dispose();
     _jualCtrl.dispose();
     _stokCtrl.dispose();
+    _terjualCtrl.dispose();
     _ketCtrl.dispose();
     _batchCtrl.dispose();
     super.dispose();
   }
 
-  // ------------------------------------------------------------ helper UI
+  Future<void> _tambahRasaBaruDialog() async {
+    final ctrl = TextEditingController();
+    final hasil = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tambah varian rasa'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'Nama varian kombucha',
+            hintText: 'mis. Kombucha Mangga Mint 330ml',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final teks = ctrl.text.trim();
+              if (teks.isNotEmpty) Navigator.of(ctx).pop(teks);
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (hasil == null || !mounted) return;
+
+    final info = _infoUsaha ?? await InfoStore.muat();
+    if (!info.varianRasa.contains(hasil)) {
+      final baru = info.copyWith(varianRasa: [...info.varianRasa, hasil]);
+      await InfoStore.simpan(baru);
+      _infoUsaha = baru;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      if (!_opsiRasa.contains(hasil)) {
+        _opsiRasa = [..._opsiRasa, hasil];
+      }
+      _rasaTerpilih = hasil;
+      _namaCtrl.text = hasil;
+    });
+    _isiBatchOtomatis();
+  }
 
   String get _labelKeterangan => switch (_kategori) {
         KategoriProduk.readyJual => 'Catatan produk',
@@ -73,8 +159,8 @@ class _FormScreenState extends State<FormScreen> {
       };
 
   String get _hintKeterangan => switch (_kategori) {
-        KategoriProduk.readyJual => 'mis. rasa, ukuran, lama fermentasi',
-        KategoriProduk.fermentasi => 'mis. Estimasi panen: 15 Des 2026',
+        KategoriProduk.readyJual => 'mis. lama fermentasi, tingkat asam',
+        KategoriProduk.fermentasi => 'mis. Estimasi panen: 18 Des 2026',
         KategoriProduk.bahanKemasan => 'mis. Pemasok: CV Kaca Nusantara',
       };
 
@@ -109,11 +195,10 @@ class _FormScreenState extends State<FormScreen> {
     return _batchOtomatis ? 'Batch (otomatis)' : 'Batch';
   }
 
-  /// Mode Tambah: batch terisi "Batch N+1" dari nomor tertinggi produk yang
-  /// sama. Berhenti otomatis setelah user mengetik batch sendiri.
   void _isiBatchOtomatis() {
     if (_isEdit || _batchManual) return;
-    final baru = batchBerikutnya(widget.daftarItem, _namaCtrl.text, _kategori);
+    final namaAktif = _pakaiDropdownRasa ? (_rasaTerpilih ?? '') : _namaCtrl.text;
+    final baru = batchBerikutnya(widget.daftarItem, namaAktif, _kategori);
     if (_batchCtrl.text != baru) setState(() => _batchCtrl.text = baru);
   }
 
@@ -138,8 +223,6 @@ class _FormScreenState extends State<FormScreen> {
     }
   }
 
-  // ------------------------------------------------------------ validasi
-
   String? _validasiAngka(
     String? v, {
     required String nama,
@@ -154,21 +237,23 @@ class _FormScreenState extends State<FormScreen> {
     return null;
   }
 
-  // -------------------------------------------------------------- simpan
-
   void _simpan() {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
+    final namaFinal = _pakaiDropdownRasa
+        ? (_rasaTerpilih ?? '').trim()
+        : _namaCtrl.text.trim();
+
     final hasil = ProdukKombucha(
       id: widget.produk?.id ??
           DateTime.now().microsecondsSinceEpoch.toString(),
-      nama: _namaCtrl.text.trim(),
+      nama: namaFinal,
       kategori: _kategori,
       hargaModal: int.parse(_modalCtrl.text.trim()),
       hargaJual: int.tryParse(_jualCtrl.text.trim()) ?? 0,
       stok: int.parse(_stokCtrl.text.trim()),
-      terjual: widget.produk?.terjual ?? 0, // tetap dipertahankan saat edit
+      terjual: int.tryParse(_terjualCtrl.text.trim()) ?? 0,
       batch: _batchCtrl.text.trim(),
       keterangan: _ketCtrl.text.trim(),
     );
@@ -186,11 +271,10 @@ class _FormScreenState extends State<FormScreen> {
     Navigator.of(context).pop(hasil);
   }
 
-  // --------------------------------------------------------------- build
-
   @override
   Widget build(BuildContext context) {
     const jarak = SizedBox(height: 14);
+    final isBahan = _kategori == KategoriProduk.bahanKemasan;
 
     return Scaffold(
       appBar: AppBar(title: Text(_isEdit ? 'Edit item' : 'Tambah item')),
@@ -208,23 +292,6 @@ class _FormScreenState extends State<FormScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    TextFormField(
-                      controller: _namaCtrl,
-                      textInputAction: TextInputAction.next,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: _dekorasi(
-                        label: 'Nama item',
-                        hint: 'mis. Kombucha Original 330ml',
-                        icon: Icons.local_drink_outlined,
-                      ),
-                      validator: (v) {
-                        final teks = (v ?? '').trim();
-                        if (teks.isEmpty) return 'Nama item wajib diisi';
-                        if (teks.length < 3) return 'Minimal 3 karakter';
-                        return null;
-                      },
-                    ),
-                    jarak,
                     DropdownButtonFormField<KategoriProduk>(
                       initialValue: _kategori,
                       isExpanded: true,
@@ -241,14 +308,86 @@ class _FormScreenState extends State<FormScreen> {
                       ],
                       onChanged: (v) {
                         if (v == null) return;
-                        setState(() => _kategori = v);
+                        setState(() {
+                          _kategori = v;
+                          if (_pakaiDropdownRasa && _rasaTerpilih == null) {
+                            _rasaTerpilih = _opsiRasa.first;
+                          }
+                        });
                         _isiBatchOtomatis();
                       },
                       validator: (v) => v == null ? 'Pilih kategori' : null,
                     ),
                     jarak,
+                    if (_pakaiDropdownRasa)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: _rasaTerpilih,
+                              isExpanded: true,
+                              decoration: _dekorasi(
+                                label: 'Varian rasa kombucha',
+                                icon: Icons.local_drink_outlined,
+                              ),
+                              items: [
+                                for (final r in _opsiRasa)
+                                  DropdownMenuItem(
+                                    value: r,
+                                    child: Text(r, overflow: TextOverflow.ellipsis),
+                                  ),
+                              ],
+                              onChanged: (v) {
+                                if (v == null) return;
+                                setState(() {
+                                  _rasaTerpilih = v;
+                                  _namaCtrl.text = v;
+                                });
+                                _isiBatchOtomatis();
+                              },
+                              validator: (v) =>
+                                  v == null || v.isEmpty ? 'Pilih varian rasa' : null,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            height: 56,
+                            child: FilledButton.tonal(
+                              onPressed: _tambahRasaBaruDialog,
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              child: const Icon(Icons.add),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      TextFormField(
+                        controller: _namaCtrl,
+                        textInputAction: TextInputAction.next,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: _dekorasi(
+                          label: 'Nama bahan / kemasan',
+                          hint: 'mis. Botol Kaca Amber 330ml',
+                          icon: Icons.inventory_2_outlined,
+                        ),
+                        validator: (v) {
+                          final teks = (v ?? '').trim();
+                          if (teks.isEmpty) return 'Nama item wajib diisi';
+                          if (teks.length < 3) return 'Minimal 3 karakter';
+                          return null;
+                        },
+                      ),
+                    jarak,
                     Text(
-                      'Harga per ${_kategori.satuan}',
+                      isBahan
+                          ? 'Harga beli & jumlah stok'
+                          : 'Modal 1 batch & harga jual per botol',
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -269,39 +408,43 @@ class _FormScreenState extends State<FormScreen> {
                               LengthLimitingTextInputFormatter(9),
                             ],
                             decoration: _dekorasi(
-                              label: 'Harga modal',
+                              label: isBahan ? 'Harga beli' : 'Modal 1 batch',
                               prefixText: 'Rp ',
                             ),
-                            validator: (v) =>
-                                _validasiAngka(v, nama: 'Harga modal'),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _jualCtrl,
-                            keyboardType: TextInputType.number,
-                            textInputAction: TextInputAction.next,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                              LengthLimitingTextInputFormatter(9),
-                            ],
-                            decoration: _dekorasi(
-                              label: 'Harga jual',
-                              prefixText: 'Rp ',
+                            validator: (v) => _validasiAngka(
+                              v,
+                              nama: isBahan ? 'Harga beli' : 'Modal batch',
                             ),
-                            validator: (v) {
-                              final wajib =
-                                  _kategori == KategoriProduk.readyJual;
-                              return _validasiAngka(
-                                v,
-                                nama: 'Harga jual',
-                                wajib: wajib,
-                                izinNol: !wajib,
-                              );
-                            },
                           ),
                         ),
+                        if (!isBahan) ...[
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextFormField(
+                              controller: _jualCtrl,
+                              keyboardType: TextInputType.number,
+                              textInputAction: TextInputAction.next,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(9),
+                              ],
+                              decoration: _dekorasi(
+                                label: 'Harga jual / btl',
+                                prefixText: 'Rp ',
+                              ),
+                              validator: (v) {
+                                final wajib =
+                                    _kategori == KategoriProduk.readyJual;
+                                return _validasiAngka(
+                                  v,
+                                  nama: 'Harga jual',
+                                  wajib: wajib,
+                                  izinNol: !wajib,
+                                );
+                              },
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     jarak,
@@ -318,7 +461,11 @@ class _FormScreenState extends State<FormScreen> {
                               LengthLimitingTextInputFormatter(6),
                             ],
                             decoration: _dekorasi(
-                              label: 'Stok (${_kategori.satuan})',
+                              label: isBahan
+                                  ? 'Sisa stok (pcs)'
+                                  : (_isEdit
+                                      ? 'Sisa stok (botol)'
+                                      : 'Hasil batch (botol)'),
                             ),
                             validator: (v) =>
                                 _validasiAngka(v, nama: 'Stok', izinNol: true),
@@ -341,6 +488,23 @@ class _FormScreenState extends State<FormScreen> {
                         ),
                       ],
                     ),
+                    if (_isEdit && _kategori == KategoriProduk.readyJual) ...[
+                      jarak,
+                      TextFormField(
+                        controller: _terjualCtrl,
+                        keyboardType: TextInputType.number,
+                        textInputAction: TextInputAction.next,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(6),
+                        ],
+                        decoration: _dekorasi(
+                          label: 'Sudah terjual dari batch ini (botol)',
+                        ),
+                        validator: (v) =>
+                            _validasiAngka(v, nama: 'Terjual', izinNol: true),
+                      ),
+                    ],
                     jarak,
                     TextFormField(
                       controller: _ketCtrl,
@@ -368,8 +532,10 @@ class _FormScreenState extends State<FormScreen> {
                         return null;
                       },
                     ),
-                    const SizedBox(height: 8),
-                    _buildPreviewMargin(),
+                    if (!isBahan) ...[
+                      const SizedBox(height: 8),
+                      _buildPreviewMargin(),
+                    ],
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
@@ -399,20 +565,24 @@ class _FormScreenState extends State<FormScreen> {
     );
   }
 
-  /// Kotak "Preview Margin": ikut berubah setiap angka diketik.
   Widget _buildPreviewMargin() {
     return ListenableBuilder(
-      listenable: Listenable.merge([_modalCtrl, _jualCtrl, _stokCtrl]),
+      listenable:
+          Listenable.merge([_modalCtrl, _jualCtrl, _stokCtrl, _terjualCtrl]),
       builder: (context, _) {
-        final modal = int.tryParse(_modalCtrl.text) ?? 0;
+        final modalBatch = int.tryParse(_modalCtrl.text) ?? 0;
         final jual = int.tryParse(_jualCtrl.text) ?? 0;
         final stok = int.tryParse(_stokCtrl.text) ?? 0;
-        final satuan = _kategori.satuan;
+        final terjual = int.tryParse(_terjualCtrl.text) ?? 0;
+        final totalBotol = stok + terjual;
 
-        final siap = modal > 0 && jual > 0;
-        final margin = jual - modal; // hargaJual - hargaModal
+        final siap = modalBatch > 0 && jual > 0 && totalBotol > 0;
+        final hppPerBotol =
+            totalBotol > 0 ? (modalBatch / totalBotol).round() : 0;
+        final margin = jual - hppPerBotol;
         final rugi = siap && margin < 0;
-        final persen = siap ? margin / jual * 100 : 0.0;
+        final persen = siap ? (margin / jual) * 100 : 0.0;
+        final untungBatch = (jual * totalBotol) - modalBatch;
 
         final latar = !siap
             ? AppColors.sand
@@ -422,11 +592,8 @@ class _FormScreenState extends State<FormScreen> {
             : (rugi ? AppColors.dangerDark : AppColors.sageDark);
 
         final tanda = margin >= 0 ? '+' : '';
+        final tandaBatch = untungBatch >= 0 ? '+' : '';
         final persenText = '${persen.toStringAsFixed(1).replaceAll('.', ',')}%';
-        final rincian = stok > 0
-            ? '${formatRupiah(jual)} - ${formatRupiah(modal)} per $satuan. '
-                'Untuk $stok $satuan: ${formatRupiah(margin * stok)}'
-            : '${formatRupiah(jual)} - ${formatRupiah(modal)} per $satuan';
 
         return AnimatedContainer(
           duration: const Duration(milliseconds: 250),
@@ -444,7 +611,7 @@ class _FormScreenState extends State<FormScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Preview margin',
+                      'Preview margin & HPP batch',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
@@ -457,7 +624,7 @@ class _FormScreenState extends State<FormScreen> {
               const SizedBox(height: 12),
               if (!siap)
                 Text(
-                  'Isi harga modal dan harga jual, selisihnya langsung muncul di sini.',
+                  'Isi modal batch, harga jual, dan jumlah botol untuk menghitung HPP & untung otomatis.',
                   style: TextStyle(fontSize: 14, height: 1.4, color: teks),
                 )
               else ...[
@@ -467,7 +634,7 @@ class _FormScreenState extends State<FormScreen> {
                     Expanded(
                       flex: 3,
                       child: _MarginItem(
-                        label: rugi ? 'Rugi per $satuan' : 'Untung per $satuan',
+                        label: rugi ? 'Rugi per botol' : 'Untung per botol',
                         value: '$tanda${formatRupiah(margin)}',
                         teks: teks,
                         besar: true,
@@ -486,7 +653,8 @@ class _FormScreenState extends State<FormScreen> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  rincian,
+                  'HPP ${formatRupiah(hppPerBotol)}/btl (${formatRupiah(modalBatch)} ÷ $totalBotol btl). '
+                  'Total untung 1 batch: $tandaBatch${formatRupiah(untungBatch)}',
                   style: TextStyle(fontSize: 13, height: 1.35, color: teks),
                 ),
               ],

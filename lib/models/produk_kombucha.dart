@@ -34,18 +34,50 @@ class ProdukKombucha {
   final String id;
   final String nama;
   final KategoriProduk kategori;
+
+  /// Untuk Ready Jual & Fermentasi: Total Modal 1 Batch (Rp).
+  /// Untuk Bahan & Kemasan: Harga beli (Rp).
   final int hargaModal;
+
+  /// Harga jual per botol (Rp).
   final int hargaJual;
+
+  /// Sisa stok botol / pcs saat ini.
   final int stok;
+
+  /// Jumlah botol yang sudah laku terjual dari batch ini.
   final int terjual;
+
+  /// Contoh: "Batch 1", "Batch 2".
   final String batch;
+
   final String keterangan;
 
-  int get profitPerBotol => hargaJual - hargaModal;
-  int get modalProduksi => hargaModal * (stok + terjual);
+  /// Total botol yang dihasilkan dalam 1 batch ini.
+  int get totalBotolBatch => stok + terjual;
+
+  /// HPP per botol dihitung otomatis dari Modal Batch / Total Botol Batch.
+  int get modalPerBotol =>
+      totalBotolBatch > 0 ? (hargaModal / totalBotolBatch).round() : 0;
+
+  /// Untung bersih per botol.
+  int get profitPerBotol => hargaJual - modalPerBotol;
+
+  /// Modal produksi permanen per batch (tidak berubah saat botol terjual).
+  int get modalProduksi => hargaModal;
+
+  /// Uang masuk kotor dari botol yang sudah terjual.
   int get omzetLaku => hargaJual * terjual;
-  int get profitLaku => profitPerBotol * terjual;
-  int get potensiSisa => profitPerBotol * stok;
+
+  /// Profit bersih terealisasi dari botol yang sudah terjual.
+  int get profitLaku => totalBotolBatch > 0
+      ? (hargaJual * terjual) - ((hargaModal * terjual) / totalBotolBatch).round()
+      : 0;
+
+  /// Potensi profit bersih dari sisa stok yang belum terjual.
+  int get potensiSisa => totalBotolBatch > 0
+      ? (hargaJual * stok) - ((hargaModal * stok) / totalBotolBatch).round()
+      : 0;
 
   bool get stokMenipis =>
       kategori == KategoriProduk.bahanKemasan && stok <= batasStokMenipis;

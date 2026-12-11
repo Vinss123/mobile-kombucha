@@ -3,10 +3,6 @@ import 'package:flutter/material.dart';
 import '../models/produk_kombucha.dart';
 import '../theme/app_theme.dart';
 
-/// Kartu satu item. Tampilannya menyesuaikan kategori:
-/// - Ready Jual   : badge hijau, harga jual, modal, dan untung per botol
-/// - Fermentasi   : badge amber, estimasi panen (dari `keterangan`) menonjol
-/// - Bahan        : sisa stok; merah peringatan bila stok <= [batasStokMenipis]
 class ProdukCard extends StatelessWidget {
   const ProdukCard({
     super.key,
@@ -20,12 +16,7 @@ class ProdukCard extends StatelessWidget {
   final ProdukKombucha produk;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
-
-  /// Tombol cepat "+1 Laku" (hanya tampil di kartu Ready Jual).
   final VoidCallback onLaku;
-
-  /// Batch lebih lama dari produk yang sama yang masih punya stok (FIFO).
-  /// Bila tidak null, kartu menampilkan peringatan "Jual Batch X dulu".
   final ProdukKombucha? batchLama;
 
   @override
@@ -77,8 +68,6 @@ class ProdukCard extends StatelessWidget {
       ),
     );
   }
-
-  // ---------------------------------------------------------------- header
 
   Widget _buildHeader(BuildContext context, _TemaKartu tema) {
     return Row(
@@ -142,8 +131,6 @@ class ProdukCard extends StatelessWidget {
     if (yakin == true) onDelete();
   }
 
-  // ------------------------------------------------------------------ isi
-
   List<Widget> _buildIsi() {
     switch (produk.kategori) {
       case KategoriProduk.readyJual:
@@ -171,7 +158,7 @@ class ProdukCard extends StatelessWidget {
           ),
           Expanded(
             child: _InfoTile(
-              label: 'Modal',
+              label: 'Modal batch',
               value: formatRupiah(produk.hargaModal),
             ),
           ),
@@ -195,6 +182,8 @@ class ProdukCard extends StatelessWidget {
                     : Icons.trending_down_rounded,
                 latar: untung ? AppColors.sageSoft : AppColors.dangerSoft,
                 teks: untung ? AppColors.sageDark : AppColors.dangerDark,
+                label:
+                    'HPP ${formatRupiah(produk.modalPerBotol)}/btl (${produk.totalBotolBatch} btl)',
                 judul: untung
                     ? '+Untung ${formatRupiah(profit)}/btl'
                     : '-Rugi ${formatRupiah(-profit)}/btl',
@@ -202,7 +191,6 @@ class ProdukCard extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             FilledButton(
-              // Nonaktif otomatis saat stok habis.
               onPressed: produk.stok > 0 ? onLaku : null,
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -243,18 +231,18 @@ class ProdukCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: _InfoTile(label: 'Jumlah', value: '${produk.stok} botol'),
+            child: _InfoTile(label: 'Est. hasil', value: '${produk.stok} botol'),
           ),
           Expanded(
             child: _InfoTile(
-              label: 'Modal / btl',
+              label: 'Modal batch',
               value: formatRupiah(produk.hargaModal),
             ),
           ),
           Expanded(
             child: _InfoTile(
-              label: 'Target jual',
-              value: produk.hargaJual > 0 ? formatRupiah(produk.hargaJual) : '-',
+              label: 'Est. HPP / btl',
+              value: formatRupiah(produk.modalPerBotol),
             ),
           ),
         ],
@@ -310,9 +298,6 @@ class ProdukCard extends StatelessWidget {
   }
 }
 
-// ============================================================ komponen kecil
-
-/// Warna & label per kategori (termasuk kondisi stok menipis).
 class _TemaKartu {
   const _TemaKartu({
     required this.label,
@@ -403,7 +388,6 @@ class _Badge extends StatelessWidget {
   }
 }
 
-/// Label kecil + nilai. Nilai di-scale turun otomatis agar tidak overflow.
 class _InfoTile extends StatelessWidget {
   const _InfoTile({required this.label, required this.value, this.warna});
 
@@ -448,7 +432,6 @@ class _InfoTile extends StatelessWidget {
   }
 }
 
-/// Panel sorotan berwarna (untung per botol, estimasi panen, peringatan stok).
 class _Sorotan extends StatelessWidget {
   const _Sorotan({
     required this.icon,
@@ -484,8 +467,10 @@ class _Sorotan extends StatelessWidget {
                 if (label != null)
                   Text(
                     label!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                       color: teks,
                     ),
@@ -510,7 +495,6 @@ class _Sorotan extends StatelessWidget {
   }
 }
 
-/// Badge kecil berisi nomor batch, mis. "Batch 2".
 class _BatchBadge extends StatelessWidget {
   const _BatchBadge({required this.label});
 
@@ -538,7 +522,6 @@ class _BatchBadge extends StatelessWidget {
   }
 }
 
-/// Peringatan FIFO: ada batch lebih lama yang sebaiknya dijual duluan.
 class _PeringatanFifo extends StatelessWidget {
   const _PeringatanFifo({required this.batchLama});
 

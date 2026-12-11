@@ -5,9 +5,6 @@ import '../models/info_usaha.dart';
 import '../services/info_store.dart';
 import '../theme/app_theme.dart';
 
-/// Halaman Profil UMKM, kontak pemasok botol, dan catatan rasio seduhan.
-/// Semua bagian bisa diedit lewat bottom sheet dan otomatis disimpan lokal
-/// memakai shared_preferences (lihat `services/info_store.dart`).
 class InfoScreen extends StatefulWidget {
   const InfoScreen({super.key});
 
@@ -16,7 +13,7 @@ class InfoScreen extends StatefulWidget {
 }
 
 class _InfoScreenState extends State<InfoScreen> {
-  InfoUsaha? _info; // null = sedang memuat dari penyimpanan lokal
+  InfoUsaha? _info;
 
   @override
   void initState() {
@@ -30,7 +27,6 @@ class _InfoScreenState extends State<InfoScreen> {
     setState(() => _info = info);
   }
 
-  /// Tampilkan perubahan dulu, lalu simpan ke shared_preferences.
   Future<void> _perbarui(InfoUsaha baru, String pesan) async {
     setState(() => _info = baru);
     await InfoStore.simpan(baru);
@@ -40,12 +36,26 @@ class _InfoScreenState extends State<InfoScreen> {
       ..showSnackBar(SnackBar(content: Text(pesan)));
   }
 
+  Future<_HasilForm?> _bukaSheet({
+    required String judul,
+    required List<Object> isi,
+    bool bisaHapus = false,
+  }) {
+    return showModalBottomSheet<_HasilForm>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.surface,
+      builder: (_) => _SheetForm(judul: judul, isi: isi, bisaHapus: bisaHapus),
+    );
+  }
+
   // ---------------------------------------------------------------- editor
 
   Future<void> _editProfil() async {
     final p = _info!.profil;
     final hasil = await _bukaSheet(
-      context,
       judul: 'Edit profil usaha',
       isi: [
         [_Kolom('nama', 'Nama usaha', p.nama, wajib: true)],
@@ -61,47 +71,123 @@ class _InfoScreenState extends State<InfoScreen> {
       ],
     );
     if (hasil == null) return;
-    _perbarui(
+    final data = hasil.nilai;
+    await _perbarui(
       _info!.copyWith(
         profil: ProfilUsaha(
-          nama: hasil['nama']!,
-          tagline: hasil['tagline']!,
-          tahunMulai: hasil['tahun']!,
-          batchPerMinggu: hasil['batch']!,
-          kapasitasLiter: hasil['kapasitas']!,
-          alamat: hasil['alamat']!,
-          whatsapp: hasil['wa']!,
-          instagram: hasil['ig']!,
+          nama: data['nama']!,
+          tagline: data['tagline']!,
+          tahunMulai: data['tahun']!,
+          batchPerMinggu: data['batch']!,
+          kapasitasLiter: data['kapasitas']!,
+          alamat: data['alamat']!,
+          whatsapp: data['wa']!,
+          instagram: data['ig']!,
         ),
       ),
       'Profil tersimpan',
     );
   }
 
-  /// [lama] null = tambah pemasok baru; non-null = edit (ada tombol Hapus).
+  Future<void> _tambahVarian() async {
+    final hasil = await _bukaSheet(
+      judul: 'Tambah varian rasa',
+      isi: [
+        [
+          _Kolom(
+            'varian',
+            'Nama varian kombucha',
+            '',
+            wajib: true,
+            hint: 'mis. Kombucha Mangga Mint 330ml',
+          ),
+        ],
+      ],
+    );
+    if (hasil == null) return;
+    final namaBaru = hasil.nilai['varian']!;
+    final info = _info!;
+    if (info.varianRasa.any((v) => v.toLowerCase() == namaBaru.toLowerCase())) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('Varian rasa sudah ada')));
+      return;
+    }
+    await _perbarui(
+      info.copyWith(varianRasa: [...info.varianRasa, namaBaru]),
+      'Varian rasa ditambahkan',
+    );
+  }
+
+  Future<void> _hapusVarian(String nama) async {
+    final info = _info!;
+    if (info.varianRasa.length <= 1) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Minimal harus ada 1 varian rasa')),
+        );
+      return;
+    }
+    final yakin = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus varian?'),
+        content: Text('"$nama" akan dihapus dari daftar pilihan rasa.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (yakin != true) return;
+    await _perbarui(
+      info.copyWith(
+        varianRasa: info.varianRasa.where((v) => v != nama).toList(),
+      ),
+      'Varian rasa dihapus',
+    );
+  }
+
   Future<void> _editPemasok([Pemasok? lama]) async {
     final hasil = await _bukaSheet(
-      context,
       judul: lama == null ? 'Tambah pemasok' : 'Edit pemasok',
       bisaHapus: lama != null,
       isi: [
         [_Kolom('nama', 'Nama pemasok', lama?.nama ?? '', wajib: true)],
         [_Kolom('produk', 'Produk yang dijual', lama?.produk ?? '')],
         [
-          _Kolom('telepon', 'Nomor telepon', lama?.telepon ?? '',
-              wajib: true, telepon: true),
+          _Kolom(
+            'telepon',
+            'Nomor telepon',
+            lama?.telepon ?? '',
+            wajib: true,
+            telepon: true,
+          ),
         ],
         [
-          _Kolom('catatan', 'Catatan', lama?.catatan ?? '',
-              hint: 'mis. minimal order, lama kirim'),
+          _Kolom(
+            'catatan',
+            'Catatan',
+            lama?.catatan ?? '',
+            hint: 'mis. minimal order, lama kirim',
+          ),
         ],
       ],
     );
     if (hasil == null) return;
 
     final info = _info!;
-    if (hasil.containsKey(_kunciHapus)) {
-      _perbarui(
+    if (hasil.hapus) {
+      await _perbarui(
         info.copyWith(
           pemasok: info.pemasok.where((p) => p.id != lama!.id).toList(),
         ),
@@ -110,17 +196,18 @@ class _InfoScreenState extends State<InfoScreen> {
       return;
     }
 
+    final data = hasil.nilai;
     final baru = Pemasok(
       id: lama?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
-      nama: hasil['nama']!,
-      produk: hasil['produk']!,
-      telepon: hasil['telepon']!,
-      catatan: hasil['catatan']!,
+      nama: data['nama']!,
+      produk: data['produk']!,
+      telepon: data['telepon']!,
+      catatan: data['catatan']!,
     );
     final daftar = lama == null
         ? [...info.pemasok, baru]
         : [for (final p in info.pemasok) p.id == lama.id ? baru : p];
-    _perbarui(
+    await _perbarui(
       info.copyWith(pemasok: daftar),
       lama == null ? 'Pemasok ditambahkan' : 'Pemasok diperbarui',
     );
@@ -129,7 +216,6 @@ class _InfoScreenState extends State<InfoScreen> {
   Future<void> _editRasio() async {
     final info = _info!;
     final hasil = await _bukaSheet(
-      context,
       judul: 'Edit catatan seduhan',
       isi: [
         'Fermentasi pertama (F1), per 1 liter',
@@ -149,17 +235,18 @@ class _InfoScreenState extends State<InfoScreen> {
       ],
     );
     if (hasil == null) return;
-    _perbarui(
+    final data = hasil.nilai;
+    await _perbarui(
       info.copyWith(
         rasioF1: [
           for (var i = 0; i < info.rasioF1.length; i++)
-            BarisRasio(hasil['a$i']!, hasil['b$i']!),
+            BarisRasio(data['a$i']!, data['b$i']!),
         ],
         rasioF2: [
           for (var i = 0; i < info.rasioF2.length; i++)
-            BarisRasio(hasil['c$i']!, hasil['d$i']!),
+            BarisRasio(data['c$i']!, data['d$i']!),
         ],
-        tips: hasil['tips']!,
+        tips: data['tips']!,
       ),
       'Catatan seduhan tersimpan',
     );
@@ -194,6 +281,32 @@ class _InfoScreenState extends State<InfoScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _ProfilUsahaCard(profil: info.profil, onEdit: _editProfil),
+                      _JudulSeksi(
+                        judul: 'Varian rasa kombucha',
+                        aksi: 'Tambah',
+                        ikon: Icons.add,
+                        onAksi: _tambahVarian,
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final v in info.varianRasa)
+                            InputChip(
+                              label: Text(
+                                v,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.sageDark,
+                                ),
+                              ),
+                              backgroundColor: AppColors.sageSoft,
+                              deleteIconColor: AppColors.sageDark,
+                              side: BorderSide.none,
+                              onDeleted: () => _hapusVarian(v),
+                            ),
+                        ],
+                      ),
                       _JudulSeksi(
                         judul: 'Kontak pemasok botol',
                         aksi: 'Tambah',
@@ -243,8 +356,12 @@ class _InfoScreenState extends State<InfoScreen> {
 
 // ================================================================ bottom sheet
 
-/// Kunci khusus pada hasil sheet: user menekan "Hapus" dan sudah konfirmasi.
-const String _kunciHapus = '__hapus__';
+class _HasilForm {
+  const _HasilForm({this.nilai = const {}, this.hapus = false});
+
+  final Map<String, String> nilai;
+  final bool hapus;
+}
 
 class _Kolom {
   const _Kolom(
@@ -266,26 +383,6 @@ class _Kolom {
   final bool telepon;
   final int baris;
   final String? hint;
-}
-
-/// [isi]: tiap elemen berupa `String` (sub-judul) atau `List<_Kolom>`
-/// (satu baris berisi 1-3 field sejajar).
-/// Hasil: map kunci -> nilai, `null` bila dibatalkan, atau map berisi
-/// [_kunciHapus] bila user menghapus data.
-Future<Map<String, String>?> _bukaSheet(
-  BuildContext context, {
-  required String judul,
-  required List<Object> isi,
-  bool bisaHapus = false,
-}) {
-  return showModalBottomSheet<Map<String, String>>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    backgroundColor: AppColors.surface,
-    builder: (_) => _SheetForm(judul: judul, isi: isi, bisaHapus: bisaHapus),
-  );
 }
 
 class _SheetForm extends StatefulWidget {
@@ -329,9 +426,10 @@ class _SheetFormState extends State<_SheetForm> {
 
   void _simpan() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    Navigator.of(context).pop(<String, String>{
+    final data = <String, String>{
       for (final e in _ctrl.entries) e.key: e.value.text.trim(),
-    });
+    };
+    Navigator.of(context).pop(_HasilForm(nilai: data));
   }
 
   Future<void> _hapus() async {
@@ -354,14 +452,13 @@ class _SheetFormState extends State<_SheetForm> {
       ),
     );
     if (yakin == true && mounted) {
-      Navigator.of(context).pop(<String, String>{_kunciHapus: '1'});
+      Navigator.of(context).pop(const _HasilForm(hapus: true));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      // Naikkan sheet saat keyboard muncul.
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
